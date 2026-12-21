@@ -1,0 +1,34 @@
+# --- Backend (FastAPI) ---
+fastapi
+uvicorn[standard]
+python-multipart
+
+# --- Config ---
+pydantic-settings
+
+# --- Database (PostgreSQL) ---
+sqlalchemy
+psycopg2-binary
+
+# --- JWT auth ---
+python-jose[cryptography]
+bcrypt
+
+# --- Storage (MinIO / S3) and Cache (Redis) ---
+boto3
+redis
+
+# --- Frontend ---
+streamlit
+requests
+
+# --- Export ---
+python-docx
+reportlab
+
+# --- AI (later, DO NOT install now) ---
+# torch, torchaudio (CPU)
+# transformers, peft
+# pyannote.audio
+# nemo_toolkit[asr]
+# litellm

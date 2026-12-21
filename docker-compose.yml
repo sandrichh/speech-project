@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: speech_postgres
+    environment:
+      POSTGRES_USER: speech
+      POSTGRES_PASSWORD: speech123
+      POSTGRES_DB: speechdb
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    container_name: speech_redis
+    ports:
+      - "6379:6379"
+
+  seaweedfs:
+    image: chrislusf/seaweedfs
+    container_name: speech_s3
+    command: server -dir=/data -s3
+    ports:
+      - "8333:8333"   # S3 API
+      - "8888:8888"   # file browser
+      - "9333:9333"   # master UI
+    volumes:
+      - s3data:/data
+
+volumes:
+  pgdata:
+  s3data:

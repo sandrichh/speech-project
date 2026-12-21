@@ -1,0 +1,10 @@
+.venv/
+venv/
+.env
+data/*
+!data/samples/
+data/samples/*
+!data/samples/.gitkeep
+__pycache__/
+*.pyc
+.idea/
