@@ -5,6 +5,7 @@ import tempfile
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from backend.app.config import settings
 from backend.app.db.database import get_db
 from backend.app.db.models import Job, JobStatus, User
 from backend.app.services.audio import AudioValidationError, probe
+from backend.app.services.preprocessing import prepare_audio
 from backend.app.storage import s3
 
 log = logging.getLogger("uvicorn.error")
@@ -114,6 +116,34 @@ def list_jobs(user: User = Depends(get_current_user), db: Session = Depends(get_
 def get_job(job_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Детали и статус на еден job."""
     return _get_own_job(job_id, user, db)
+
+
+@router.post("/{job_id}/prepare", response_model=JobOut)
+def prepare(job_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Подготовка на аудио: 16 kHz, mono, WAV. (Од фаза 7 ова ќе оди автоматски.)"""
+    job = _get_own_job(job_id, user, db)
+    try:
+        prepare_audio(job, db)
+    except AudioValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception:
+        log.exception("Подготовката на аудио не успеа")
+        raise HTTPException(status_code=503, detail="Storage (S3) не е достапен. Дали работи Docker?")
+    return job
+
+
+@router.get("/{job_id}/audio", response_class=StreamingResponse)
+def get_audio(job_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Го враќа подготвеното WAV аудио (за слушање во frontend-от)."""
+    job = _get_own_job(job_id, user, db)
+    if not job.audio_key:
+        raise HTTPException(status_code=409, detail="Аудиото уште не е подготвено")
+    # "attachment" -> Swagger прикажува линк "Download file" (неговиот плеер не го праќа токенот)
+    return StreamingResponse(
+        s3.open_stream(job.audio_key),
+        media_type="audio/wav",
+        headers={"Content-Disposition": f'attachment; filename="audio_{job.id[:8]}.wav"'},
+    )
 
 
 @router.delete("/{job_id}", status_code=status.HTTP_204_NO_CONTENT)

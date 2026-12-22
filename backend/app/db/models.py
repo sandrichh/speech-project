@@ -63,6 +63,11 @@ class Job(Base):
         back_populates="job", cascade="all, delete-orphan", order_by="Segment.start"
     )
 
+    @property
+    def audio_ready(self) -> bool:
+        """Дали е подготвено 16 kHz аудио (не е колона во базата)."""
+        return self.audio_key is not None
+
 
 # ---------------------------------------------------------------
 # 3. Speaker = ГЛОБАЛЕН говорник на корисникот (Марко низ сите видеа)

@@ -11,6 +11,7 @@ class JobOut(BaseModel):
     file_format: str
     duration_sec: float | None
     status: JobStatus
+    audio_ready: bool
     error: str | None
     created_at: datetime
     updated_at: datetime

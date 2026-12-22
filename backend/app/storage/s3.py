@@ -59,3 +59,8 @@ def presigned_url(key: str, expires: int = 3600) -> str:
     return _s3.generate_presigned_url(
         "get_object", Params={"Bucket": BUCKET, "Key": key}, ExpiresIn=expires
     )
+
+
+def open_stream(key: str):
+    """Го чита фајлот дел по дел (за да не се вчита цел во RAM)."""
+    return _s3.get_object(Bucket=BUCKET, Key=key)["Body"].iter_chunks(1024 * 1024)
