@@ -4,18 +4,18 @@ import os
 import tempfile
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.api.schemas import JobOut
+from backend.app.api.schemas import JobOut, SegmentOut, TranscriptOut
 from backend.app.auth.dependencies import get_current_user
 from backend.app.config import settings
 from backend.app.db.database import get_db
 from backend.app.db.models import Job, JobStatus, User
 from backend.app.services.audio import AudioValidationError, probe
-from backend.app.services.preprocessing import prepare_audio
+from backend.app.services.pipeline import run_pipeline
 from backend.app.storage import s3
 
 log = logging.getLogger("uvicorn.error")
@@ -35,6 +35,7 @@ def _get_own_job(job_id: str, user: User, db: Session) -> Job:
 
 @router.post("/upload", response_model=JobOut, status_code=status.HTTP_201_CREATED)
 async def upload(
+    background: BackgroundTasks,
     file: UploadFile = File(...),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -101,6 +102,9 @@ async def upload(
     db.add(job)
     db.commit()
     db.refresh(job)
+
+    # 6. Обработката почнува во позадина, корисникот не чека
+    background.add_task(run_pipeline, job.id)
     return job
 
 
@@ -118,18 +122,40 @@ def get_job(job_id: str, user: User = Depends(get_current_user), db: Session = D
     return _get_own_job(job_id, user, db)
 
 
-@router.post("/{job_id}/prepare", response_model=JobOut)
-def prepare(job_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Подготовка на аудио: 16 kHz, mono, WAV. (Од фаза 7 ова ќе оди автоматски.)"""
+@router.post("/{job_id}/process", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)
+def process(
+    job_id: str,
+    background: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Повторна обработка (по грешка или по промена на модел). По upload оди автоматски."""
     job = _get_own_job(job_id, user, db)
-    try:
-        prepare_audio(job, db)
-    except AudioValidationError as e:
-        raise HTTPException(status_code=422, detail=str(e))
-    except Exception:
-        log.exception("Подготовката на аудио не успеа")
-        raise HTTPException(status_code=503, detail="Storage (S3) не е достапен. Дали работи Docker?")
+    if job.status == JobStatus.PROCESSING:
+        raise HTTPException(status_code=409, detail="Обработката е во тек")
+    job.status = JobStatus.UPLOADED
+    job.error = None
+    db.commit()
+    db.refresh(job)
+    background.add_task(run_pipeline, job.id)
     return job
+
+
+@router.get("/{job_id}/transcript", response_model=TranscriptOut)
+def get_transcript(job_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Транскрипт: време + говорник + текст."""
+    job = _get_own_job(job_id, user, db)
+    if job.status != JobStatus.DONE:
+        raise HTTPException(status_code=409, detail=f"Транскриптот не е готов (статус: {job.status.value})")
+    labels = {js.id: js.label for js in job.job_speakers}
+    return TranscriptOut(
+        job_id=job.id,
+        speakers=sorted(labels.values()),
+        segments=[
+            SegmentOut(start=s.start, end=s.end, speaker=labels.get(s.job_speaker_id, "?"), text=s.text)
+            for s in job.segments
+        ],
+    )
 
 
 @router.get("/{job_id}/audio", response_class=StreamingResponse)
@@ -150,6 +176,8 @@ def get_audio(job_id: str, user: User = Depends(get_current_user), db: Session =
 def delete_job(job_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Го брише job-от и сите негови фајлови од S3."""
     job = _get_own_job(job_id, user, db)
+    if job.status == JobStatus.PROCESSING:
+        raise HTTPException(status_code=409, detail="Обработката е во тек, почекај да заврши")
     s3.delete_prefix(f"users/{user.id}/jobs/{job.id}/")
     db.delete(job)
     db.commit()

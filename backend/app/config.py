@@ -27,6 +27,7 @@ class Settings(BaseSettings):
 
     # AI
     STT_MODEL: str = "mock"
+    DIARIZATION_MODEL: str = "mock"
     HF_TOKEN: str = ""
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")

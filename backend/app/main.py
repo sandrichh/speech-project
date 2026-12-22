@@ -9,6 +9,7 @@ from backend.app.api.jobs import router as jobs_router
 from backend.app.config import settings
 from backend.app.db import models  # noqa: F401  (ги регистрира табелите)
 from backend.app.db.database import Base, engine
+from backend.app.services.pipeline import fail_interrupted_jobs
 from backend.app.storage import s3
 
 log = logging.getLogger("uvicorn.error")
@@ -18,6 +19,7 @@ log = logging.getLogger("uvicorn.error")
 async def lifespan(app: FastAPI):
     # При старт: ги креира табелите ако не постојат
     Base.metadata.create_all(bind=engine)
+    fail_interrupted_jobs()
     # При старт: го креира S3 bucket-от ако не постои
     try:
         s3.ensure_bucket()

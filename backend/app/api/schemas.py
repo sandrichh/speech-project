@@ -17,3 +17,16 @@ class JobOut(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class SegmentOut(BaseModel):
+    start: float
+    end: float
+    speaker: str        # SPEAKER_00 (од фаза 8: вистинско име ако е внесено)
+    text: str
+
+
+class TranscriptOut(BaseModel):
+    job_id: str
+    speakers: list[str]
+    segments: list[SegmentOut]
