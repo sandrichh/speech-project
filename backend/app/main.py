@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 
+from backend.app.api.auth import router as auth_router
 from backend.app.config import settings
 from backend.app.db import models  # noqa: F401  (ги регистрира табелите)
 from backend.app.db.database import Base, engine
@@ -21,8 +23,17 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# ---------- Рути ----------
+app.include_router(auth_router)
 
-@app.get("/health")
+
+@app.get("/", include_in_schema=False)
+def root():
+    """Почетна адреса -> Swagger документација."""
+    return RedirectResponse(url="/docs")
+
+
+@app.get("/health", tags=["System"])
 def health():
     """Проверка дали серверот работи."""
     return {
